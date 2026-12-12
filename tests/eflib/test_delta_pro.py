@@ -1,8 +1,16 @@
 import pytest
 from pytest_mock import MockerFixture
 
-from custom_components.ef_ble.eflib.devices.delta_pro import Device
-from custom_components.ef_ble.eflib.model import DirectMpptHeartbeatPack
+from custom_components.ef_ble.eflib.devices.delta_pro import (
+    ChargerType,
+    Device,
+    ExtraBatteryPortDevice,
+    InfinityPortDevice,
+)
+from custom_components.ef_ble.eflib.model import (
+    DirectInvDeltaHeartbeatPack,
+    DirectMpptHeartbeatPack,
+)
 
 
 @pytest.fixture
@@ -226,3 +234,45 @@ async def test_delta_pro_dc_output_power_from_mppt_car_out_watts(
     device.update_from_data(mppt)
 
     assert device.get_value(Device.dc_output_power) == 6.0
+
+
+@pytest.mark.parametrize(
+    ("charger_type", "expected_type", "inlet", "infinity"),
+    [
+        (1, ChargerType.AC, 1500, 0),
+        (4, ChargerType.EV_ADAPTER, 0, 1500),
+        (5, ChargerType.SMART_HOME_PANEL, 0, 1500),
+        (0, ChargerType.NONE, 1500, 0),
+        (9, ChargerType.UNKNOWN, 1500, 0),
+    ],
+)
+async def test_delta_pro_splits_inverter_input_by_charger_type(
+    device, packet_sequence, charger_type, expected_type, inlet, infinity
+):
+    """Charging through the Infinity port is told apart from the AC inlet."""
+    for hex_packet in packet_sequence:
+        packet = await device.packet_parse(bytes.fromhex(hex_packet))
+        await device.data_parse(packet)
+        if (packet.src, packet.cmd_set, packet.cmd_id) == (0x04, 0x20, 0x02):
+            inv_payload = packet.payload
+
+    inv = DirectInvDeltaHeartbeatPack.from_bytes(inv_payload)
+    inv.charger_type = charger_type
+    inv.input_watts = 1500
+    device.update_from_data(inv)
+
+    assert device.get_value(Device.charger_type) == expected_type
+    assert device.get_value(Device.ac_input_power) == 1500
+    assert device.get_value(Device.ac_inlet_input_power) == inlet
+    assert device.get_value(Device.infinity_port_input_power) == infinity
+
+
+async def test_delta_pro_reports_port_devices(device, packet_sequence):
+    for hex_packet in packet_sequence:
+        packet = await device.packet_parse(bytes.fromhex(hex_packet))
+        await device.data_parse(packet)
+
+    assert device.get_value(Device.infinity_port_device) == InfinityPortDevice.NONE
+    assert isinstance(
+        device.get_value(Device.extra_battery_port_device), ExtraBatteryPortDevice
+    )

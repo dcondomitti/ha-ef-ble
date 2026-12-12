@@ -34,6 +34,7 @@ from .eflib import DeviceBase
 from .eflib.device_mappings import extra_battery_indices
 from .eflib.devices import (
     _delta3_base,
+    delta_pro,
     delta_pro_3,
     dpu,
     powerpulse_ev,
@@ -734,6 +735,20 @@ _SENSORS: Final[dict[str, SensorEntityDescription]] = {
     "ac_input_power": power(precision=2),
     "ac_input_voltage": voltage(precision=1, enabled=False),
     "ac_input_current": current(precision=2, enabled=False),
+    "ac_inlet_input_power": power(),
+    "infinity_port_input_power": power(),
+    "charger_type": enum(
+        entity_category=EntityCategory.DIAGNOSTIC, options=delta_pro.ChargerType
+    ),
+    "infinity_port_device": enum(
+        entity_category=EntityCategory.DIAGNOSTIC,
+        options=delta_pro.InfinityPortDevice,
+    ),
+    "extra_battery_port_device": enum(
+        enabled=False,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        options=delta_pro.ExtraBatteryPortDevice,
+    ),
     "ac_output_power": power(precision=2),
     "ac_output_voltage": voltage(precision=2, enabled=False),
     "ac_output_current": current(precision=2, enabled=False),

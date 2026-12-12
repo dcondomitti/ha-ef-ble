@@ -1,3 +1,4 @@
+import time
 from asyncio import Lock
 from functools import cached_property
 
@@ -14,7 +15,8 @@ from ..model import (
     DirectPdHeartbeatPack,
 )
 from ..packet import Packet
-from ..props import Field
+from ..props import Field, computed_field
+from ..props.enums import IntFieldValue
 from ..props.raw_data_field import dataclass_attr_mapper, raw_field
 from ..props.raw_data_props import RawDataProps
 from ..props.transforms import pdiv, pround
@@ -25,6 +27,45 @@ rd_ems = dataclass_attr_mapper(DirectEmsDeltaHeartbeatPack)
 rd_inv = dataclass_attr_mapper(DirectInvDeltaHeartbeatPack)
 rd_mppt = dataclass_attr_mapper(DirectMpptHeartbeatPack)
 rd_kit = dataclass_attr_mapper(AllKitDetailData)
+
+
+class ChargerType(IntFieldValue):
+    """What the inverter is charging from (`inv.chargerType`)"""
+
+    UNKNOWN = -1
+
+    NONE = 0
+    AC = 1
+    DC_ADAPTER = 2
+    SOLAR = 3
+    # EV X-Stream adapter (EFD500-CC) on the Infinity port
+    EV_ADAPTER = 4
+    # Smart Home Panel on the Infinity port
+    SMART_HOME_PANEL = 5
+
+
+class InfinityPortDevice(IntFieldValue):
+    """What is plugged into the Infinity port (`pd.ext3p8Port`)"""
+
+    UNKNOWN = -1
+
+    NONE = 0
+    EV_ADAPTER = 1
+    DOUBLE_VOLTAGE_HUB = 2
+    SMART_HOME_PANEL = 3
+
+
+class ExtraBatteryPortDevice(IntFieldValue):
+    """What is plugged into the extra battery port (`pd.ext4p8Port`)"""
+
+    UNKNOWN = -1
+
+    NONE = 0
+    EXTRA_BATTERY = 1
+    SMART_GENERATOR = 2
+
+
+_INFINITY_CHARGERS = (ChargerType.EV_ADAPTER, ChargerType.SMART_HOME_PANEL)
 
 
 class Device(DeviceBase, RawDataProps):
@@ -70,6 +111,27 @@ class Device(DeviceBase, RawDataProps):
     ac_input_power = raw_field(rd_inv.input_watts)
     ac_input_voltage = raw_field(rd_inv.ac_in_vol, pdiv(1000, 2))
     ac_input_current = raw_field(rd_inv.ac_in_amp, pdiv(1000, 2))
+
+    # The inverter reports one input power whether it is fed from the AC inlet or through
+    # the Infinity port (EV X-Stream adapter, Smart Home Panel); the charger type says which
+    charger_type = raw_field(rd_inv.charger_type, ChargerType.from_value)
+    infinity_port_device = raw_field(rd_pd.ext_3p8_port, InfinityPortDevice.from_value)
+    extra_battery_port_device = raw_field(
+        rd_pd.ext_4p8_port, ExtraBatteryPortDevice.from_value
+    )
+
+    @computed_field
+    def infinity_port_input_power(self) -> int | None:
+        if self.ac_input_power is None or self.charger_type is None:
+            return None
+        return self.ac_input_power if self.charger_type in _INFINITY_CHARGERS else 0
+
+    @computed_field
+    def ac_inlet_input_power(self) -> int | None:
+        if self.ac_input_power is None or self.charger_type is None:
+            return None
+        return 0 if self.charger_type in _INFINITY_CHARGERS else self.ac_input_power
+
     ac_ports = raw_field(rd_inv.cfg_ac_enabled, lambda x: x == 1)
 
     dc_input_power = raw_field(rd_mppt.in_watts, pdiv(10, 1))
@@ -109,6 +171,7 @@ class Device(DeviceBase, RawDataProps):
         self._dormant = True
         self._wake_up_sent = False
         self._initialized = False
+        self._last_wake_attempt = 0.0
 
         self.add_timer_task(self.request_heartbeat, 0.35)
 
@@ -198,8 +261,28 @@ class Device(DeviceBase, RawDataProps):
 
     async def request_heartbeat(self):
         async with self._lock:
-            if self._dormant:
+            dormant = self._dormant
+
+        if dormant:
+            # Some DELTA Pro (V1) units never announce their dormancy status after auth, so
+            # _dormant never clears and nothing is polled (rabits/ha-ef-ble#500). Ask for it
+            # with the wake-up packet, at most every 30 s, until the unit answers.
+            now = time.monotonic()
+            if now - self._last_wake_attempt < 30:
                 return
+            self._last_wake_attempt = now
+            await self.send_packet(
+                Packet(
+                    src=0x21,
+                    dst=0x03,
+                    cmd_set=0x32,
+                    cmd_id=0x05,
+                    payload=b"\x01",
+                    version=self.packet_version,
+                ),
+                wait_for_response=False,
+            )
+            return
 
         cmd_map = {
             0: (0x21, 0x02, 0x20, 0x02),

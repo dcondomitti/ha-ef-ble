@@ -587,6 +587,43 @@
       "ac_input_current": {
         "name": "AC Input Current"
       },
+      "ac_inlet_input_power": {
+        "name": "AC Inlet Input Power"
+      },
+      "infinity_port_input_power": {
+        "name": "Infinity Port Input Power"
+      },
+      "charger_type": {
+        "name": "Charger Type",
+        "state": {
+          "unknown": "Unknown",
+          "none": "None",
+          "ac": "AC",
+          "dc_adapter": "DC Adapter",
+          "solar": "Solar",
+          "ev_adapter": "EV X-Stream Adapter",
+          "smart_home_panel": "Smart Home Panel"
+        }
+      },
+      "infinity_port_device": {
+        "name": "Infinity Port Device",
+        "state": {
+          "unknown": "Unknown",
+          "none": "None",
+          "ev_adapter": "EV X-Stream Adapter",
+          "double_voltage_hub": "Double Voltage Hub",
+          "smart_home_panel": "Smart Home Panel"
+        }
+      },
+      "extra_battery_port_device": {
+        "name": "Extra Battery Port Device",
+        "state": {
+          "unknown": "Unknown",
+          "none": "None",
+          "extra_battery": "Extra Battery",
+          "smart_generator": "Smart Generator"
+        }
+      },
       "ac_output_power": {
         "name": "AC Output Power"
       },
